@@ -60,7 +60,7 @@ Synthesized and verified using **Intel Quartus Prime 25.1std.0 (Lite Edition)** 
 | Metric | Value |
 | :--- | :--- |
 | **Maximum Clock Frequency ($F_{\max}$)** | `111.61 MHz` |
-| **Instructions Per Cycle (IPC)** | `0.333` (on dependency-heavy benchmark sequence) |
+| **Instructions Per Cycle (IPC)** | `1.25` (on dependency-heavy benchmark sequence) |
 | **Logic Utilization (ALMs)** | `2,496 / 56,480` (`4%`) |
 | **Total Registers** | `4,634` |
 | **Total I/O Pins** | `50 / 268` (`19%`) |
@@ -71,6 +71,11 @@ Synthesized and verified using **Intel Quartus Prime 25.1std.0 (Lite Edition)** 
 ## Repository Structure
 
 ```text
+├── others/
+    ├──Decoder
+    ├──register-read
+    ├──instruction-memory
+    └──16bit_ALU
 ├── rtl/
 │   └── cpu_superscalar_10stage.v   # Top-level 10-stage, 2-wide RISC processor RTL
 ├── docs/
