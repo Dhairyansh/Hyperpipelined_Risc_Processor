@@ -77,8 +77,7 @@ Synthesized and verified using **Intel Quartus Prime 25.1std.0 (Lite Edition)** 
     ├──instruction-memory
     ├──16bit_ALU
     └──RISC microprocessor
-├── rtl/testbench
-│   └── cpu_superscalar_10stage.v   # Top-level 10-stage, 2-wide RISC processor RTL
+├── 16-bit, 10-stage, 2-wide RISC processor   # Top-level 10-stage, 2-wide RISC processor RTL
 ├── docs/
 │   ├── presentation.pptx           # 12-slide project presentation
 │   └── rtl_schematic.png           # Quartus Prime synthesized RTL viewer diagram
