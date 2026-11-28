@@ -80,6 +80,5 @@ Synthesized and verified using **Intel Quartus Prime 25.1std.0 (Lite Edition)** 
 │   └── cpu_superscalar_10stage.v   # Top-level 10-stage, 2-wide RISC processor RTL
 ├── docs/
 │   ├── presentation.pptx           # 12-slide project presentation
-│   ├── technical_report.tex        # LaTeX technical documentation
 │   └── rtl_schematic.png           # Quartus Prime synthesized RTL viewer diagram
 └── README.md
