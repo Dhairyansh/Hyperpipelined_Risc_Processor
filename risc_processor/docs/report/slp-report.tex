@@ -1,0 +1,353 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\setlist[itemize]{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small}
+\graphicspath{{figures/}}
+
+\hypersetup{
+  pdftitle={Design and Implementation of a Pipelined, 10-Stage, 2-Wide In-Order Superscalar RISC Processor},
+  pdfauthor={Dhairyansh Paliwal}
+}
+
+\begin{document}
+
+% ---------------------------------------------------------------- Title page
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\Large\bfseries Indian Institute of Technology Bombay\par}
+  \vspace{0.4cm}
+  {\large Department of Physics\par}
+  \vspace{1.6cm}
+  {\LARGE\bfseries Supervised Learning Project Report\par}
+  \vspace{0.9cm}
+  {\Large Design and Implementation of a Pipelined, 10-Stage,\\[2pt]
+   2-Wide In-Order Superscalar RISC Processor\par}
+  \vspace{0.5cm}
+  {\large (16-bit custom RISC)\par}
+  \vspace{2.2cm}
+  \begin{tabular}{@{}>{\bfseries}r@{\hspace{1em}}l@{}}
+    Submitted by:  & Dhairyansh Paliwal \\[3pt]
+    Roll No.:      & 24B1805 \\[3pt]
+    Programme:     & B.Tech.\ Engineering Physics (EE Minor), 3rd year \\[12pt]
+    Project Guide: & Prof.\ Virendra Singh, Department of Electrical Engineering \\[3pt]
+    Local Advisor: & Prof.\ Sumiram Pujari
+  \end{tabular}
+  \vfill
+  {\large Autumn Semester, 2026\par}
+  \vspace*{1cm}
+\end{titlepage}
+
+\pagenumbering{arabic}
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+
+This report summarises the work done during the semester as part of the Supervised Learning Project (SLP) on processor design. The project began with an ALU (Arithmetic Logic Unit), decoder, instruction memory, register file and data memory. These grew into a pipelined 16-bit RISC (reduced instruction set computer) processor, and then into the 10-stage, 2-wide in-order superscalar design described here.
+
+The current version adds operand forwarding, branch and jump instructions with pipeline flushing, a benchmark suite, and timing results for an FPGA (field-programmable gate array). It reaches a clock frequency of 96.34~MHz on a Cyclone~V device and 1.90 instructions per cycle (IPC) on independent code.
+
+% ---------------------------------------------------------------- 2
+\section{Objectives}
+
+\begin{itemize}
+  \item Learn digital design and processor microarchitecture from fundamentals, using SystemVerilog as the implementation language.
+  \item Design a pipelined 16-bit RISC processor and extend it to a superscalar organisation.
+  \item Handle data hazards, control hazards and memory ordering correctly in a two-lane pipeline.
+  \item Verify the design systematically instead of relying on ad-hoc tests.
+  \item Measure where cycles are lost, and improve the clock frequency without losing IPC.
+\end{itemize}
+
+% ---------------------------------------------------------------- 3
+\section{What I Learned}
+
+\subsection{Hardware description and digital design}
+
+\begin{itemize}
+  \item Behavioural SystemVerilog: combinational and clocked \texttt{always} blocks, blocking versus non-blocking assignments, and structuring a design as modules.
+  \item How to build a datapath from an ALU, a register file, memories and a decoder, and how control signals tie them together.
+  \item The difference between simulation-only and synthesizable code. A design with no outputs, for example, is removed completely by the synthesis tool.
+\end{itemize}
+
+\subsection{Computer architecture}
+
+\begin{itemize}
+  \item Single-cycle versus pipelined execution, and how splitting work into stages trades latency for throughput~\cite{patterson}.
+  \item Data hazards: forwarding, load-use stalls, and why in-order issue removes write-after-read hazards~\cite{hennessy}.
+  \item Superscalar issue: dependency checks between instructions issued together, and splitting a packet to replay the younger instruction.
+  \item Control hazards: a deeper pipeline makes every taken branch more expensive.
+\end{itemize}
+
+\subsection{Verification and timing}
+
+\begin{itemize}
+  \item Writing self-checking testbenches, and comparing the design against a separate reference model on random programs.
+  \item Checking that the tests themselves work, by adding bugs on purpose.
+  \item Reading FPGA timing reports. The clock is set by the slowest stage, not by the number of stages.
+  \item Choosing benchmarks that each stress a different part of the design.
+\end{itemize}
+
+\subsection{Working practice}
+
+\begin{itemize}
+  \item Approaching a large design incrementally: ALU first, then datapath, then pipeline, then superscalar width, then branches.
+  \item Measuring before optimising, and confirming that each change leaves the results unchanged.
+  \item Documenting a design so that it can be explained and reproduced.
+\end{itemize}
+
+% ---------------------------------------------------------------- 4
+\section{What I Implemented}
+
+\subsection{Learning phase: ALU and datapath blocks}
+
+The project started with a behavioural 16-bit ALU in SystemVerilog, written as a single combinational block that selects an operation by opcode. The register file, instruction memory and decoder were then built around it~\cite{hwang}.
+
+\subsection{The 16-bit RISC processor}
+
+\begin{itemize}
+  \item \textbf{Instructions:} fixed 16-bit format with a 4-bit opcode and a 6-bit signed immediate (Table~\ref{tab:isa}).
+  \item \textbf{Registers:} eight 16-bit registers, with \texttt{r0} fixed at zero.
+  \item \textbf{Width:} two lanes issue up to two instructions per cycle, in order. Lane~0 holds the older instruction.
+  \item \textbf{Memories:} 256 two-instruction packets, and 256 words of data with one port per lane.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Instruction set}
+  \label{tab:isa}
+  \begin{tabular}{lll}
+    \toprule
+    Group & Instructions & Operation \\
+    \midrule
+    ALU       & ADD, SUB, AND, OR, XOR & rd = rs1 op rs2 \\
+    Immediate & ADDI                   & rd = rs1 + imm \\
+    Memory    & LD, ST                 & Access data memory at rs1 + imm \\
+    Branch    & BEQ, BNE, BLT          & If rd, rs1 pass the test, pc += imm \\
+    Jump      & JMP                    & Go to an absolute address \\
+    Control   & HALT, NOP              & Stop the program; do nothing \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The program counter (pc) counts packets, so a branch target is always lane~0 of a packet. BLT is a signed comparison. NOP (no operation) fills a lane that has nothing to do.
+
+The design is written as 19 SystemVerilog files, each holding one component, such as the fetch stage, decoder, register file, hazard unit, forwarding unit, ALU and data memory. A top-level module connects them, so each part can be read and changed separately.
+
+\subsection{Pipeline}
+
+Most hazard handling happens in three stages: ID2 splits packets, ISS stalls for loads, and EX forwards values and resolves branches. Figure~\ref{fig:pipeline} shows the structure, and Table~\ref{tab:stages} lists the work done in each stage.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{pipeline}
+  \caption{The 10-stage pipeline, with forwarding and branch flush paths. Each stage handles two lanes.}
+  \label{fig:pipeline}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Pipeline stages}
+  \label{tab:stages}
+  \begin{tabular}{cll}
+    \toprule
+    Stage & Name & Work done \\
+    \midrule
+    1  & IF1 & Fetch a packet and advance the program counter \\
+    2  & IF2 & Remove NOPs and unused opcodes \\
+    3  & ID1 & Decode fields and control signals \\
+    4  & ID2 & Check lane 1 against lane 0, and split if needed \\
+    5  & RR1 & Read the register file \\
+    6  & RR2 & Pick up results arriving from write-back \\
+    7  & ISS & Hold operands and forwarding choices; stall for loads \\
+    8  & EX  & Forward, compute, and decide branches \\
+    9  & MEM & Load or store \\
+    10 & WB  & Write registers and count retired instructions \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Data hazards}
+
+\begin{itemize}
+  \item \textbf{Forwarding:} an operand is taken from EX, then MEM, then WB, newest first. An ALU result can be used by the next packet with no lost cycles.
+  \item \textbf{Load-use stall:} if the next packet needs a value that is still being loaded, stages 1 to 7 freeze for one cycle.
+  \item \textbf{Packet splitting:} if lane~1 depends on lane~0, or a store in lane~0 is paired with a load in lane~1, lane~0 issues first and lane~1 follows one cycle later.
+  \item \textbf{Same destination:} if both lanes write the same register or address, lane~1 wins because it is younger.
+\end{itemize}
+
+\subsection{Branches and flushing}
+
+The processor assumes that branches are not taken and keeps fetching the next packet. A branch is resolved as it enters EX, using the same forwarded operands as the ALU. If it is taken, stages 1 to 7 are cleared, any held half of a split packet is dropped, and fetching restarts at the target. A taken branch in lane~0 also cancels lane~1 of its own packet. Table~\ref{tab:branch} gives the measured cost.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cost of a branch}
+  \label{tab:branch}
+  \begin{tabular}{lc}
+    \toprule
+    Event & Extra cycles \\
+    \midrule
+    Branch not taken                           & 0 \\
+    Branch taken, or JMP                       & 7 \\
+    Taken, and needs lane 0's result (split)   & 8 \\
+    Taken, and needs the previous load (stall) & 8 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The total run time is therefore
+\begin{equation}
+  \text{cycles} = \text{packets} + \text{stalls} + \text{splits} + 7 \times \text{taken branches} + 10 ,
+  \label{eq:cycles}
+\end{equation}
+where the last term is the time taken to fill the pipeline.
+
+
+% ---------------------------------------------------------------- 5
+\section{Verification}
+
+The processor was compared with a reference model that executes one instruction at a time and predicts the cycle count separately, using Equation~\eqref{eq:cycles}. After each program, the registers, data memory, retired instructions, stalls, splits, flushes and total cycles must all match.
+
+\begin{itemize}
+  \item \textbf{Random programs:} 300 random programs, covering 3,704 branches, 1,053 stalls and 1,983 splits. Together with the directed tests, this gives 84,350 checks with no errors. A longer run of 2,000 programs also passed.
+  \item \textbf{Directed tests:} every branch type, branches in both lanes, squashing, and a split or stall just before a branch.
+  \item \textbf{Tests of the testbench:} six bugs were added on purpose, and all six were caught.
+  \item \textbf{Design changes:} the design before and after the clock-speed work, and before and after it was divided into modules, was run side by side for 486,750 cycles each time, with no differences.
+\end{itemize}
+
+Figure~\ref{fig:waveform} shows the processor running the Fibonacci loop. EX is busy for three cycles in each iteration and then empty for seven, which matches the branch cost in Table~\ref{tab:branch}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{waveform}
+  \caption{Fibonacci loop, drawn from signals recorded in simulation. Each iteration stores one term.}
+  \label{fig:waveform}
+\end{figure}
+
+% ---------------------------------------------------------------- 6
+\section{Results}
+
+\subsection{Benchmarks}
+
+Table~\ref{tab:bench} gives the results as IPC and its inverse, cycles per instruction (CPI). IPC ranges from 0.37 to 1.90, with a geometric mean of 0.583. Each program stresses a different part of the design, and every result was checked. GCD finds greatest common divisors by repeated subtraction.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Benchmark results}
+  \label{tab:bench}
+  \begin{tabular}{llrrrr}
+    \toprule
+    Benchmark & What it stresses & Cycles & Instructions & CPI & IPC \\
+    \midrule
+    ALU peak             & Best possible IPC       & 211   & 401 & 0.53 & 1.90 \\
+    Vector add           & Two loads at once       & 359   & 263 & 1.37 & 0.73 \\
+    Fibonacci (25 terms) & Forwarding chain        & 256   & 155 & 1.65 & 0.61 \\
+    Bubble sort          & Data-dependent branches & 1,777 & 764 & 2.33 & 0.43 \\
+    Prefix sum           & Splits and stalls       & 365   & 153 & 2.39 & 0.42 \\
+    Linked list          & Load-use stalls         & 246   & 99  & 2.48 & 0.40 \\
+    GCD                  & Very frequent branches  & 750   & 280 & 2.68 & 0.37 \\
+    \midrule
+    All programs         &                         & 3,964 & 2,115 & 1.87 & 0.53 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Where the cycles go}
+
+Branch flushes take 2,611 of the 3,964 cycles, or 66\%. Stalls and splits together take only 84 cycles, about 2\%. The two lanes and the forwarding network work well, and the cost of taken branches is what limits performance (Figure~\ref{fig:cycles}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{cycles}
+  \caption{Share of cycles in each benchmark.}
+  \label{fig:cycles}
+\end{figure}
+
+\subsection{Clock frequency}
+
+The maximum frequency rose from 59.27~MHz to 96.34~MHz, a gain of 63\%, with no change in the cycle count of any program. The likely bottleneck was a path in EX that compared register numbers, selected a forwarded value, decided the branch and flushed the pipeline in one cycle. Four changes shortened it:
+
+\begin{itemize}
+  \item The forwarding source is chosen one stage earlier, so EX only selects a value.
+  \item A load-use hazard is detected one cycle earlier.
+  \item The branch target and the immediate are prepared before EX.
+  \item Memory reads are registered, so that the memories can use the FPGA's block RAM.
+\end{itemize}
+
+These changes raised the frequency to 91.04~MHz. After the design was divided into modules, Quartus also placed the data memory in block RAM, and the frequency reached 96.34~MHz. The logic used fell from 8,218 to 1,337 adaptive logic modules (ALMs), the basic logic blocks of the device.
+
+\subsection{FPGA results}
+
+Table~\ref{tab:fpga} summarises the Quartus results.
+
+\begin{table}[htbp]
+  \centering
+  \caption{FPGA results}
+  \label{tab:fpga}
+  \begin{tabular}{ll}
+    \toprule
+    Metric & Value \\
+    \midrule
+    Device                                       & Cyclone V 5CGXFC7C7F23C8 \\
+    Tool                                         & Quartus Prime Lite 25.1 \\
+    Maximum frequency                            & 96.34 MHz \\
+    Logic                                        & 1,337 of 56,480 ALMs (2\%) \\
+    Registers                                    & 1,197 \\
+    Block memory                                 & 12,288 bits (all memories) \\
+    Average speed (frequency $\times$ mean IPC)  & About 56 million instr./s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- 7
+\section{Limitations and Future Work}
+
+\begin{itemize}
+  \item \textbf{No branch prediction:} every taken branch costs seven cycles. Predicting that backward branches are taken is the most useful next step. For Fibonacci, it is estimated to cut the run from 256 to about 143 cycles.
+  \item \textbf{Small address space:} addresses are 8 bits wide, and there are no caches.
+  \item \textbf{Limited instruction set:} there are no function calls, shifts or multiply.
+  \item \textbf{Not yet run on a board:} the results come from simulation and Quartus timing analysis.
+\end{itemize}
+
+% ---------------------------------------------------------------- 8
+\section{Conclusion}
+
+Over the semester I moved from the basics of SystemVerilog and a simple ALU to a 10-stage, 2-wide superscalar processor that runs real loops, sorts data and is checked against a reference model. It reaches 1.90 instructions per cycle on independent code and 96.34~MHz on a Cyclone~V FPGA.
+
+The measurements also show clearly what to do next. Data hazards are now cheap, and taken branches are the main cost. The project gave me practical experience with the central problems of processor design: hazards, ordering, timing and systematic verification.
+
+\section*{Acknowledgements}
+
+I thank Prof.\ Virendra Singh and his Ph.D.\ student Rahul Kumar for guiding the project, and Prof.\ Sumiram Pujari for local advisory support.
+
+I used an AI assistant, Claude (Anthropic), for help with coding and simulation.
+
+\begin{thebibliography}{9}
+
+\bibitem{hennessy}
+J.~L. Hennessy and D.~A. Patterson, \emph{Computer Architecture: A Quantitative Approach}, 6th ed., Morgan Kaufmann, 2017.
+
+\bibitem{patterson}
+D.~A. Patterson and J.~L. Hennessy, \emph{Computer Organization and Design: The Hardware/Software Interface}, RISC-V ed., Morgan Kaufmann, 2017.
+
+\bibitem{hwang}
+E.~O. Hwang, \emph{Digital Logic and Microprocessor Design with VHDL}, La Sierra University, Riverside, Thomson/Cengage Learning (ISBN 978-0534465933).
+
+\end{thebibliography}
+
+\end{document}
